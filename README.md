@@ -80,6 +80,120 @@ In Sonarr or Radarr:
 6. Go to **Settings → Profiles**
 7. Click on your profile and give a high score to Seadex (Ex: 5000)
 
+<details>
+<summary>Setting up the custom format with recyclarr</summary>
+
+If [recyclarr](https://recyclarr.dev) manages your Sonarr/Radarr, you can define the custom format there instead of clicking it together in the UI, so it lives in your config with the rest of your setup.
+
+Save the format for each app next to your recyclarr config. The two apps number their indexer flags differently, so each gets its own file.
+
+**Sonarr** (`custom-formats/sonarr/seadex.json`)
+
+```json
+{
+  "trash_id": "seadex",
+  "name": "Seadex",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "Freeleech25",
+      "implementation": "IndexerFlagSpecification",
+      "negate": false,
+      "required": true,
+      "fields": { "value": 64 }
+    },
+    {
+      "name": "DoubleUpload",
+      "implementation": "IndexerFlagSpecification",
+      "negate": false,
+      "required": true,
+      "fields": { "value": 4 }
+    },
+    {
+      "name": "Internal",
+      "implementation": "IndexerFlagSpecification",
+      "negate": false,
+      "required": true,
+      "fields": { "value": 8 }
+    },
+    {
+      "name": "Scene",
+      "implementation": "IndexerFlagSpecification",
+      "negate": false,
+      "required": true,
+      "fields": { "value": 16 }
+    }
+  ]
+}
+```
+
+**Radarr** (`custom-formats/radarr/seadex.json`)
+
+```json
+{
+  "trash_id": "seadex",
+  "name": "Seadex",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "Freeleech25",
+      "implementation": "IndexerFlagSpecification",
+      "negate": false,
+      "required": true,
+      "fields": { "value": 512 }
+    },
+    {
+      "name": "DoubleUpload",
+      "implementation": "IndexerFlagSpecification",
+      "negate": false,
+      "required": true,
+      "fields": { "value": 4 }
+    },
+    {
+      "name": "Internal",
+      "implementation": "IndexerFlagSpecification",
+      "negate": false,
+      "required": true,
+      "fields": { "value": 32 }
+    },
+    {
+      "name": "Scene",
+      "implementation": "IndexerFlagSpecification",
+      "negate": false,
+      "required": true,
+      "fields": { "value": 128 }
+    }
+  ]
+}
+```
+
+Point recyclarr at that folder in `settings.yml` (needs recyclarr 7.5.2 or newer):
+
+```yaml
+resource_providers:
+  - name: local-cfs-sonarr
+    type: custom-formats
+    path: /config/custom-formats/sonarr
+    service: sonarr
+  - name: local-cfs-radarr
+    type: custom-formats
+    path: /config/custom-formats/radarr
+    service: radarr
+```
+
+Then score it in your config like any other custom format:
+
+```yaml
+custom_formats:
+  - trash_ids:
+      - seadex
+    assign_scores_to:
+      - name: <your profile>
+        score: 5000
+```
+
+</details>
+
 ## Release Scoring
 
 When several releases exist for the same entry, Seadexerr picks the one you'd
