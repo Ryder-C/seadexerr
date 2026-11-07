@@ -85,7 +85,9 @@ In Sonarr or Radarr:
 
 If [recyclarr](https://recyclarr.dev) manages your Sonarr/Radarr, you can define the custom format there instead of clicking it together in the UI, so it lives in your config with the rest of your setup.
 
-Save this next to your recyclarr config, for example as `custom-formats/sonarr/seadex.json`. For Radarr, change `"value": 64` to `512` (the two apps number their indexer flags differently).
+Save the format for each app next to your recyclarr config. The two apps number their indexer flags differently, so each gets its own file.
+
+**Sonarr** (`custom-formats/sonarr/seadex.json`)
 
 ```json
 {
@@ -97,8 +99,69 @@ Save this next to your recyclarr config, for example as `custom-formats/sonarr/s
       "name": "Freeleech25",
       "implementation": "IndexerFlagSpecification",
       "negate": false,
-      "required": false,
+      "required": true,
       "fields": { "value": 64 }
+    },
+    {
+      "name": "DoubleUpload",
+      "implementation": "IndexerFlagSpecification",
+      "negate": false,
+      "required": true,
+      "fields": { "value": 4 }
+    },
+    {
+      "name": "Internal",
+      "implementation": "IndexerFlagSpecification",
+      "negate": false,
+      "required": true,
+      "fields": { "value": 8 }
+    },
+    {
+      "name": "Scene",
+      "implementation": "IndexerFlagSpecification",
+      "negate": false,
+      "required": true,
+      "fields": { "value": 16 }
+    }
+  ]
+}
+```
+
+**Radarr** (`custom-formats/radarr/seadex.json`)
+
+```json
+{
+  "trash_id": "seadex",
+  "name": "Seadex",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "Freeleech25",
+      "implementation": "IndexerFlagSpecification",
+      "negate": false,
+      "required": true,
+      "fields": { "value": 512 }
+    },
+    {
+      "name": "DoubleUpload",
+      "implementation": "IndexerFlagSpecification",
+      "negate": false,
+      "required": true,
+      "fields": { "value": 4 }
+    },
+    {
+      "name": "Internal",
+      "implementation": "IndexerFlagSpecification",
+      "negate": false,
+      "required": true,
+      "fields": { "value": 32 }
+    },
+    {
+      "name": "Scene",
+      "implementation": "IndexerFlagSpecification",
+      "negate": false,
+      "required": true,
+      "fields": { "value": 128 }
     }
   ]
 }
@@ -112,6 +175,10 @@ resource_providers:
     type: custom-formats
     path: /config/custom-formats/sonarr
     service: sonarr
+  - name: local-cfs-radarr
+    type: custom-formats
+    path: /config/custom-formats/radarr
+    service: radarr
 ```
 
 Then score it in your config like any other custom format:
