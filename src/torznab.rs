@@ -22,6 +22,7 @@ pub struct TorznabItem {
     pub seeders: u32,
     pub leechers: u32,
     pub categories: Vec<u32>,
+    pub is_best: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -207,12 +208,17 @@ pub fn render_feed(
         }
         write_attr(&mut writer, "seeders", &item.seeders.to_string())?;
         write_attr(&mut writer, "leechers", &item.leechers.to_string())?;
-        // Rare flag combination (Freeleech25 + DoubleUpload + Internal + Scene) so a
-        // custom format requiring all four only matches Seadexerr releases.
+        // Rare flag combination (Freeleech25 + DoubleUpload + Scene) so a
+        // custom format requiring all three only matches Seadexerr releases.
         write_attr(&mut writer, "downloadvolumefactor", "0.75")?;
         write_attr(&mut writer, "uploadvolumefactor", "2")?;
-        write_attr(&mut writer, "tag", "internal")?;
         write_attr(&mut writer, "tag", "scene")?;
+
+        if item.is_best {
+            // Additionally add Internal if this is the best SeaDex release.
+            // This allows upgrading from alt to best if there is an update.
+            write_attr(&mut writer, "tag", "internal")?;
+        }
 
         writer.write_event(Event::End(BytesEnd::new("item")))?;
     }
@@ -268,6 +274,7 @@ mod tests {
             seeders: 0,
             leechers: 0,
             categories: Vec::new(),
+            is_best: true,
         };
 
         let xml = render_feed(&metadata, &[item], 0, 1).unwrap();
