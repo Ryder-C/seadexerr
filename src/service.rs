@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::config::AppConfig;
@@ -6,7 +6,7 @@ use crate::ids::{AniListId, TmdbId, TvdbId};
 use crate::mapping::{PlexAniBridgeMappings, TvdbMapping};
 use crate::radarr::{RadarrClient, RadarrError};
 use crate::releases::{ReleasesClient, ReleasesError, Torrent, Tracker};
-use crate::sonarr::{SonarrClient, SonarrError};
+use crate::sonarr::{SceneSeasons, SonarrClient, SonarrError};
 use crate::torznab::{self, ANIME_CATEGORY, MOVIE_CATEGORY, TorznabItem};
 use thiserror::Error;
 use tokio::sync::Semaphore;
@@ -72,6 +72,41 @@ fn can_offer_season(video_count: usize, mappings: &[TvdbMapping], tvdb_id: TvdbI
     }
     // Batches often skip a few recaps, or have two episodes in one file.
     !episodes.is_empty() && video_count * 10 >= episodes.len() * 9
+}
+
+/// Whether an AniList entry with these mappings covers all of the given TVDB seasons.
+fn covers_seasons(mappings: &[TvdbMapping], tvdb_id: TvdbId, seasons: &BTreeSet<u32>) -> bool {
+    seasons.iter().all(|&season| {
+        mappings
+            .iter()
+            .any(|mapping| mapping.tvdb_id == tvdb_id && mapping.season == season)
+    })
+}
+
+/// The season to put in a feed title so Sonarr matches it to `season` of `tvdb_id`, or
+/// `None` if every option would also match seasons outside the AniList entry.
+fn feed_season(
+    mappings: &[TvdbMapping],
+    tvdb_id: TvdbId,
+    season: u32,
+    scene: &SceneSeasons,
+) -> Option<u32> {
+    [Some(season), scene.scene_season(season)]
+        .into_iter()
+        .flatten()
+        .find(|&label| {
+            scene.tvdb_seasons(label).is_some_and(|seasons| {
+                seasons.contains(&season) && covers_seasons(mappings, tvdb_id, &seasons)
+            })
+        })
+}
+
+/// Scene numbering looked up from Sonarr while building one generic feed.
+#[derive(Default)]
+struct SceneNumbering {
+    /// Sonarr IDs of the series that use it.
+    series: HashMap<TvdbId, u32>,
+    seasons: HashMap<TvdbId, SceneSeasons>,
 }
 
 /// Picks the earliest regular season. Specials (season 0) are skipped because
@@ -144,10 +179,10 @@ impl SearchService {
             .clamp(1, MAX_RESPONSE_ITEMS);
         let offset = offset.unwrap_or(0);
 
-        if self.sonarr.is_none() {
+        let Some(sonarr) = &self.sonarr else {
             debug!("tvsearch requested but sonarr is disabled; returning empty results");
             return Ok((Vec::new(), 0));
-        }
+        };
 
         if season == 0 {
             debug!(
@@ -157,11 +192,28 @@ impl SearchService {
             return Ok((Vec::new(), 0));
         }
 
-        trace!(%tvdb_id, season, "resolving plexanibridge mapping");
+        let scene = match sonarr
+            .scene_numbered_series(Some(tvdb_id))
+            .await?
+            .get(&tvdb_id)
+        {
+            Some(&series_id) => sonarr.scene_seasons(series_id).await?,
+            None => SceneSeasons::default(),
+        };
+        let tvdb_seasons = scene.tvdb_seasons(season).unwrap_or_default();
+        let Some(&first_season) = tvdb_seasons.first() else {
+            info!(
+                %tvdb_id,
+                season, "scene season is only part of a tvdb season; returning empty result set"
+            );
+            return Ok((Vec::new(), 0));
+        };
+
+        trace!(%tvdb_id, season, ?tvdb_seasons, "resolving plexanibridge mapping");
 
         let anilist_id = match self
             .mappings
-            .resolve_anilist_id(tvdb_id, season)
+            .resolve_anilist_id(tvdb_id, first_season)
             .await
             .map_err(ServiceError::Mapping)?
         {
@@ -174,6 +226,21 @@ impl SearchService {
                 return Ok((Vec::new(), 0));
             }
         };
+
+        let mappings = self
+            .mappings
+            .resolve_tvdb_mappings(anilist_id)
+            .await
+            .map_err(ServiceError::Mapping)?;
+        if !covers_seasons(&mappings, tvdb_id, &tvdb_seasons) {
+            info!(
+                %tvdb_id,
+                season,
+                ?tvdb_seasons,
+                "scene season spans several anilist entries; returning empty result set"
+            );
+            return Ok((Vec::new(), 0));
+        }
 
         trace!(%tvdb_id, season, %anilist_id, "querying SeaDex");
 
@@ -190,12 +257,6 @@ impl SearchService {
             );
             return Ok((Vec::new(), 0));
         }
-
-        let mappings = self
-            .mappings
-            .resolve_tvdb_mappings(anilist_id)
-            .await
-            .map_err(ServiceError::Mapping)?;
 
         let torrents: Vec<Torrent> = collected
             .into_iter()
@@ -386,6 +447,13 @@ impl SearchService {
         // Advertise each torrent under every title its AniList entry is mapped to,
         // so an entry mapped to both a TV season and a movie reaches both arrs.
         let mut targets: Vec<(Torrent, TitleKey)> = Vec::new();
+        let mut scene = SceneNumbering::default();
+        if let Some(sonarr) = &self.sonarr {
+            match sonarr.scene_numbered_series(None).await {
+                Ok(series) => scene.series = series,
+                Err(error) => warn!(%error, "failed to look up scene numbering; ignoring it"),
+            }
+        }
 
         for torrent in torrents {
             let Some(anilist_id) = torrent.anilist_id else {
@@ -396,7 +464,7 @@ impl SearchService {
                 continue;
             }
 
-            match self.title_keys(&torrent, anilist_id).await {
+            match self.title_keys(&torrent, anilist_id, &mut scene).await {
                 Ok(keys) => targets.extend(keys.into_iter().map(|key| (torrent.clone(), key))),
                 Err(error) => warn!(
                     torrent_id = %torrent.id,
@@ -552,10 +620,13 @@ impl SearchService {
         &self,
         torrent: &Torrent,
         anilist_id: AniListId,
+        scene: &mut SceneNumbering,
     ) -> Result<Vec<TitleKey>, ServiceError> {
         let mut keys = Vec::new();
 
-        if self.sonarr.is_some() && torrent.feature_count > 1 {
+        if let Some(sonarr) = &self.sonarr
+            && torrent.feature_count > 1
+        {
             let mappings = self
                 .mappings
                 .resolve_tvdb_mappings(anilist_id)
@@ -564,7 +635,16 @@ impl SearchService {
             if let Some((tvdb_id, season)) = select_tvdb_and_season(&mappings)
                 && can_offer_season(torrent.video_count, &mappings, tvdb_id)
             {
-                keys.push(TitleKey::Tv { tvdb_id, season });
+                if let Some(&series_id) = scene.series.get(&tvdb_id)
+                    && !scene.seasons.contains_key(&tvdb_id)
+                {
+                    let seasons = sonarr.scene_seasons(series_id).await?;
+                    scene.seasons.insert(tvdb_id, seasons);
+                }
+                let seasons = scene.seasons.entry(tvdb_id).or_default();
+                if let Some(season) = feed_season(&mappings, tvdb_id, season, seasons) {
+                    keys.push(TitleKey::Tv { tvdb_id, season });
+                }
             }
         }
 
@@ -754,6 +834,34 @@ mod tests {
         // Specials don't make an entry span several seasons.
         let single = [mapping(0, None), mapping(2, None)];
         assert!(can_offer_season(1, &single, show));
+    }
+
+    #[test]
+    fn feed_season_matches_sonarrs_numbering() {
+        let show = TvdbId(1);
+        let entry = |seasons: &[u32]| -> Vec<TvdbMapping> {
+            seasons
+                .iter()
+                .map(|&season| TvdbMapping {
+                    tvdb_id: show,
+                    season,
+                    episodes: None,
+                })
+                .collect()
+        };
+        // TVDB seasons 1-2 are scene season 1, and 3 is scene season 2.
+        let scene = SceneSeasons::new(&[(1, Some(1)), (2, Some(1)), (3, Some(2))]);
+
+        // Without scene numbering the season is used as is.
+        let none = SceneSeasons::default();
+        assert_eq!(feed_season(&entry(&[2]), show, 2, &none), Some(2));
+
+        assert_eq!(feed_season(&entry(&[1, 2]), show, 1, &scene), Some(1));
+        // `S03` isn't a scene season, so Sonarr reads it as the TVDB one.
+        assert_eq!(feed_season(&entry(&[3]), show, 3, &scene), Some(3));
+        // `S01` would match season 2 as well, and `S02` is season 3.
+        assert_eq!(feed_season(&entry(&[1]), show, 1, &scene), None);
+        assert_eq!(feed_season(&entry(&[2]), show, 2, &scene), None);
     }
 
     #[test]
