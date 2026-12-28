@@ -21,7 +21,14 @@ dual_audio = 50     # release marked Dual Audio
 #   0    ignores size entirely
 size_weight = -30
 
-# Tags removed from results entirely. Match the exact releases.moe label.
+# Labels a release must have to be returned at all. It needs every label listed.
+# Match the exact releases.moe tag, or use "Dual Audio" or "Best".
+# ["Dual Audio"] returns only dual audio releases, so an entry without one
+# returns nothing.
+require_tags = []
+
+# Labels that remove a release from results entirely. Accepts the same labels as
+# require_tags, and wins if a release matches both.
 exclude_tags = ["Deband Required"]
 
 # Per-tag weights, uses the exact releases.moe tag label.

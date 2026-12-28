@@ -588,9 +588,9 @@ impl SearchService {
     }
 
     fn is_excluded(&self, release: &Torrent) -> bool {
-        let excluded = self.config.scoring.is_excluded(&release.tags);
+        let excluded = self.config.scoring.is_excluded(release);
         if excluded {
-            trace!(torrent_id = %release.id, "excluding torrent due to excluded tag");
+            trace!(torrent_id = %release.id, "excluding torrent due to require_tags or exclude_tags");
         }
         excluded
     }
