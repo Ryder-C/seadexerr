@@ -165,7 +165,7 @@ impl SearchService {
         let torrents: Vec<Torrent> = collected
             .into_iter()
             .filter(|item| item.feature_count > 1)
-            .filter(|item| !self.is_excluded(item))
+            .filter(|item| self.is_allowed(item))
             .collect();
         let total = torrents.len();
 
@@ -245,7 +245,7 @@ impl SearchService {
         let torrents: Vec<Torrent> = collected
             .into_iter()
             .filter(|item| item.feature_count == 1)
-            .filter(|item| !self.is_excluded(item))
+            .filter(|item| self.is_allowed(item))
             .collect();
         let total = torrents.len();
 
@@ -348,7 +348,7 @@ impl SearchService {
                 continue;
             };
 
-            if self.is_excluded(&torrent) {
+            if !self.is_allowed(&torrent) {
                 continue;
             }
 
@@ -587,12 +587,12 @@ impl SearchService {
             .collect()
     }
 
-    fn is_excluded(&self, release: &Torrent) -> bool {
-        let excluded = self.config.scoring.is_excluded(&release.tags);
-        if excluded {
-            trace!(torrent_id = %release.id, "excluding torrent due to excluded tag");
+    fn is_allowed(&self, release: &Torrent) -> bool {
+        let allowed = self.config.scoring.is_allowed(release);
+        if !allowed {
+            trace!(torrent_id = %release.id, "excluding torrent due to require_tags or exclude_tags");
         }
-        excluded
+        allowed
     }
 
     fn build_torznab_item(
