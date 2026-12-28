@@ -33,7 +33,7 @@ async fn main() -> anyhow::Result<()> {
     let http_client = http::client().context("failed to construct shared HTTP client")?;
 
     let releases = ReleasesClient::new(http_client.clone(), config.ab_passkey.clone())
-        .context("failed to construct releases.moe client")?;
+        .context("failed to construct SeaDex client")?;
 
     let data_path = config::default_data_path();
 

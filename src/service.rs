@@ -38,7 +38,7 @@ fn format_movie_feed_title(title: &str, year: u32) -> String {
     }
 }
 
-/// Tags a feed title with the releases.moe record id, so a new SeaDex pick never
+/// Tags a feed title with the SeaDex record id, so a new SeaDex pick never
 /// reuses the title of an already imported one (#59). Parentheses keep the
 /// *arrs from parsing the id as a release group, as they would with brackets.
 fn format_release_title(feed_title: &str, record_id: &str) -> String {
@@ -146,7 +146,7 @@ impl SearchService {
             }
         };
 
-        trace!(%tvdb_id, season, %anilist_id, "querying releases.moe");
+        trace!(%tvdb_id, season, %anilist_id, "querying SeaDex");
 
         let collected: Vec<Torrent> = self
             .releases
@@ -157,7 +157,7 @@ impl SearchService {
         if collected.is_empty() {
             info!(
                 %tvdb_id,
-                season, %anilist_id, "no releases found on releases.moe; returning empty result set"
+                season, %anilist_id, "no releases found on SeaDex; returning empty result set"
             );
             return Ok((Vec::new(), 0));
         }
@@ -225,7 +225,7 @@ impl SearchService {
 
         trace!(
             %tmdb_id,
-            %anilist_id, limit, "movie-search querying releases.moe"
+            %anilist_id, limit, "movie-search querying SeaDex"
         );
 
         let collected: Vec<Torrent> = self
@@ -237,7 +237,7 @@ impl SearchService {
         if collected.is_empty() {
             info!(
                 %tmdb_id,
-                %anilist_id, "no releases found on releases.moe; returning empty result set"
+                %anilist_id, "no releases found on SeaDex; returning empty result set"
             );
             return Ok((Vec::new(), 0));
         }
