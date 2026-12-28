@@ -20,7 +20,7 @@ use crate::torznab::{self, ChannelMetadata, TorznabItem};
 /// Timeout applied to every outbound HTTP client
 pub const TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Builds the shared HTTP client used by the releases.moe, Sonarr, and Radarr
+/// Builds the shared HTTP client used by the SeaDex, Sonarr, and Radarr
 /// clients. `reqwest::Client` is `Arc`-backed, so callers clone this once
 /// and share the underlying connection pool, DNS resolver, and TLS config.
 ///
@@ -283,10 +283,9 @@ impl IntoResponse for HttpError {
                     StatusCode::BAD_GATEWAY,
                     Cow::from("Failed to resolve PlexAniBridge mapping for the requested query"),
                 ),
-                ServiceError::Releases(_) => (
-                    StatusCode::BAD_GATEWAY,
-                    Cow::from("Failed to query releases.moe"),
-                ),
+                ServiceError::Releases(_) => {
+                    (StatusCode::BAD_GATEWAY, Cow::from("Failed to query SeaDex"))
+                }
                 ServiceError::Sonarr(_) => {
                     (StatusCode::BAD_GATEWAY, Cow::from("Failed to query Sonarr"))
                 }

@@ -18,19 +18,19 @@ fn default_best() -> i32 {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScoringConfig {
-    /// Weight for releases marked Best on releases.moe
+    /// Weight for releases marked Best on SeaDex
     #[serde(default = "default_best")]
     pub best: i32,
-    /// Weight for releases marked Dual Audio on releases.moe
+    /// Weight for releases marked Dual Audio on SeaDex
     #[serde(default)]
     pub dual_audio: i32,
     /// Applied to the size factor: `<0` favors smaller, `>0` larger, `0` ignores
     #[serde(default)]
     pub size_weight: i32,
-    /// Tags that remove a release from results entirely (exact releases.moe label)
+    /// Tags that remove a release from results entirely (exact SeaDex label)
     #[serde(default)]
     pub exclude_tags: Vec<String>,
-    /// Per-tag weights, keyed by the exact releases.moe tag label
+    /// Per-tag weights, keyed by the exact SeaDex tag label
     #[serde(default)]
     pub tags: HashMap<String, i32>,
 }

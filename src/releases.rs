@@ -9,7 +9,7 @@ use tracing::trace;
 
 use crate::ids::AniListId;
 
-const RELEASES_BASE_URL: &str = "https://releases.moe/api/";
+const RELEASES_BASE_URL: &str = "https://seadex.moe/api/";
 const PAGE_SIZE: usize = 100;
 
 #[derive(Debug, Clone)]
@@ -45,7 +45,7 @@ impl ReleasesClient {
         trace!(
             %anilist_id,
             total = torrents.len(),
-            "constructed torrent results from releases.moe entries"
+            "constructed torrent results from SeaDex entries"
         );
 
         Ok(torrents)
@@ -63,7 +63,7 @@ impl ReleasesClient {
         trace!(
             feed = "recent-public",
             returned = torrents.len(),
-            "releases.moe entries response received"
+            "SeaDex entries response received"
         );
 
         Ok(torrents)
@@ -305,7 +305,7 @@ pub enum Tracker {
 }
 
 impl Tracker {
-    /// Maps a releases.moe `tracker` value to a known tracker, or `None` if unsupported.
+    /// Maps a SeaDex `tracker` value to a known tracker, or `None` if unsupported.
     fn from_name(name: &str) -> Option<Self> {
         match name {
             "Nyaa" => Some(Tracker::Nyaa),
@@ -363,11 +363,11 @@ fn extract_id<'a>(url: &'a str, needle: &str) -> Option<&'a str> {
 
 #[derive(Debug, Error)]
 pub enum ReleasesError {
-    #[error("failed to build releases.moe request url")]
+    #[error("failed to build SeaDex request url")]
     Url(#[from] url::ParseError),
-    #[error("HTTP error when querying releases.moe")]
+    #[error("HTTP error when querying SeaDex")]
     Http(#[from] reqwest::Error),
-    #[error("failed to deserialise releases.moe response payload")]
+    #[error("failed to deserialise SeaDex response payload")]
     Deserialisation(#[from] serde_json::Error),
 }
 

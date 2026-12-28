@@ -9,7 +9,7 @@
 # Unlisted tags score 0.
 
 # Category weights
-best = 100          # release marked "Best" on releases.moe
+best = 100          # release marked "Best" on SeaDex
 dual_audio = 50     # release marked Dual Audio
 
 # Size axis. The release size is normalized across the candidates to [0, 1]
@@ -21,10 +21,10 @@ dual_audio = 50     # release marked Dual Audio
 #   0    ignores size entirely
 size_weight = -30
 
-# Tags removed from results entirely. Match the exact releases.moe label.
+# Tags removed from results entirely. Match the exact SeaDex label.
 exclude_tags = ["Deband Required"]
 
-# Per-tag weights, uses the exact releases.moe tag label.
+# Per-tag weights, uses the exact SeaDex tag label.
 [tags]
 "HDR"                = 20
 "Dolby Vision"       = 20
