@@ -150,6 +150,7 @@ mod tests {
             info_hash: None,
             published: None,
             feature_count: 0,
+            video_count: 0,
             size_bytes: size,
             is_best: false,
             dual_audio: false,

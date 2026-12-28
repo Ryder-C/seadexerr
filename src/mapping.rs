@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::io::{BufReader, ErrorKind, Read};
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -36,16 +37,10 @@ struct MappingEntry {
     season: u32,
 }
 
-#[derive(Debug, Clone)]
-struct ReverseMappingEntry {
-    tvdb_id: TvdbId,
-    season: u32,
-}
-
 #[derive(Debug)]
 struct MappingIndex {
     tvdb_to_entries: HashMap<TvdbId, Vec<MappingEntry>>,
-    anilist_to_entries: HashMap<AniListId, Vec<ReverseMappingEntry>>,
+    anilist_to_entries: HashMap<AniListId, Vec<TvdbMapping>>,
     tmdb_to_anilist: HashMap<TmdbId, AniListId>,
     anilist_to_tmdb: HashMap<AniListId, TmdbId>,
 }
@@ -54,6 +49,8 @@ struct MappingIndex {
 pub struct TvdbMapping {
     pub tvdb_id: TvdbId,
     pub season: u32,
+    /// The AniList episodes in this season, or `None` if it has no known end.
+    pub episodes: Option<Vec<RangeInclusive<u32>>>,
 }
 
 #[derive(Debug, Clone)]
@@ -465,15 +462,7 @@ impl PlexAniBridgeMappings {
         let result = mappings
             .anilist_to_entries
             .get(&anilist_id)
-            .map(|entries| {
-                entries
-                    .iter()
-                    .map(|entry| TvdbMapping {
-                        tvdb_id: entry.tvdb_id,
-                        season: entry.season,
-                    })
-                    .collect()
-            })
+            .cloned()
             .unwrap_or_default();
 
         Ok(result)
@@ -485,13 +474,18 @@ impl PlexAniBridgeMappings {
 #[derive(Default)]
 struct IndexBuilder {
     tvdb_to_entries: HashMap<TvdbId, Vec<MappingEntry>>,
-    anilist_to_entries: HashMap<AniListId, Vec<ReverseMappingEntry>>,
+    anilist_to_entries: HashMap<AniListId, Vec<TvdbMapping>>,
     tmdb_to_anilist: HashMap<TmdbId, AniListId>,
     anilist_to_tmdb: HashMap<AniListId, TmdbId>,
 }
 
 impl IndexBuilder {
-    fn record_target(&mut self, anilist_id: AniListId, target_key: &str) {
+    fn record_target(
+        &mut self,
+        anilist_id: AniListId,
+        target_key: &str,
+        ranges: &HashMap<String, IgnoredAny>,
+    ) {
         let Some((provider, id_str, scope)) = parse_descriptor(target_key) else {
             return;
         };
@@ -510,7 +504,11 @@ impl IndexBuilder {
             self.anilist_to_entries
                 .entry(anilist_id)
                 .or_default()
-                .push(ReverseMappingEntry { tvdb_id, season });
+                .push(TvdbMapping {
+                    tvdb_id,
+                    season,
+                    episodes: ranges.keys().map(|key| parse_episode_range(key)).collect(),
+                });
         } else if provider == "tmdb_movie" {
             let Ok(tmdb_id) = id_str.parse::<TmdbId>() else {
                 return;
@@ -568,8 +566,8 @@ impl<'de> serde::de::Visitor<'de> for IndexBuilder {
     }
 }
 
-/// Streams one source entry's target map, recording each target key and
-/// discarding its value.
+/// Streams one source entry's target map, recording each target key and the
+/// source episodes it covers.
 struct TargetsSeed<'a> {
     anilist_id: AniListId,
     builder: &'a mut IndexBuilder,
@@ -598,8 +596,9 @@ impl<'de> serde::de::Visitor<'de> for TargetsSeed<'_> {
         A: serde::de::MapAccess<'de>,
     {
         while let Some(target_key) = map.next_key::<String>()? {
-            map.next_value::<IgnoredAny>()?;
-            self.builder.record_target(self.anilist_id, &target_key);
+            let ranges = map.next_value()?;
+            self.builder
+                .record_target(self.anilist_id, &target_key, &ranges);
         }
         Ok(())
     }
@@ -611,6 +610,12 @@ fn parse_descriptor(key: &str) -> Option<(&str, &str, Option<&str>)> {
     let id = parts.next()?;
     let scope = parts.next();
     Some((provider, id, scope))
+}
+
+/// Parses `"5"` and `"1-13"`. Returns `None` for open-ended ranges like `"1156-"`.
+fn parse_episode_range(key: &str) -> Option<RangeInclusive<u32>> {
+    let (first, last) = key.split_once('-').unwrap_or((key, key));
+    Some(first.parse().ok()?..=last.parse().ok()?)
 }
 
 fn parse_season_key(key: &str) -> Option<u32> {
@@ -663,6 +668,10 @@ mod tests {
             index.anilist_to_entries[&AniListId(290)][0].tvdb_id,
             TvdbId(72025)
         );
+        assert_eq!(
+            index.anilist_to_entries[&AniListId(290)][0].episodes,
+            parse_episode_range("1-13").map(|range| vec![range])
+        );
 
         // tmdb_movie targets populate the movie maps both directions.
         assert_eq!(index.tmdb_to_anilist[&TmdbId(12345)], AniListId(500));
@@ -670,5 +679,12 @@ mod tests {
 
         // `$meta` and non-anilist source keys are ignored.
         assert!(!index.tvdb_to_entries.contains_key(&TvdbId(1)));
+    }
+
+    #[test]
+    fn parses_episode_ranges() {
+        assert_eq!(parse_episode_range("9-30"), Some(9..=30));
+        assert_eq!(parse_episode_range("542"), Some(542..=542));
+        assert_eq!(parse_episode_range("1156-"), None);
     }
 }

@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     io::ErrorKind,
     path::{Path, PathBuf},
     sync::Arc,
@@ -7,6 +7,7 @@ use std::{
 
 use reqwest::Client;
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use thiserror::Error;
 use tokio::sync::{Mutex, RwLock};
 use tokio::task;
@@ -106,6 +107,45 @@ impl SonarrClient {
         Ok(title)
     }
 
+    /// Sonarr's own IDs for the library series that use scene numbering, limited to
+    /// `tvdb_id` if given.
+    pub async fn scene_numbered_series(
+        &self,
+        tvdb_id: Option<TvdbId>,
+    ) -> Result<HashMap<TvdbId, u32>, SonarrError> {
+        let query = tvdb_id.map(|id| ("tvdbId", id.to_string()));
+        let series: Vec<SeriesEntry> = self.get("api/v3/series", query).await?;
+        Ok(series
+            .into_iter()
+            .filter(|series| series.use_scene_numbering)
+            .map(|series| (series.tvdb_id, series.id))
+            .collect())
+    }
+
+    pub async fn scene_seasons(&self, series_id: u32) -> Result<SceneSeasons, SonarrError> {
+        let query = Some(("seriesId", series_id.to_string()));
+        Ok(SceneSeasons(self.get("api/v3/episode", query).await?))
+    }
+
+    async fn get<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: Option<(&str, String)>,
+    ) -> Result<T, SonarrError> {
+        let mut url = self.config.url.join(path).map_err(SonarrError::Url)?;
+        if let Some((key, value)) = query {
+            url.query_pairs_mut().append_pair(key, &value);
+        }
+        let response = self
+            .http
+            .get(url)
+            .header("X-Api-Key", &self.config.api_key)
+            .send()
+            .await?
+            .error_for_status()?;
+        Ok(response.json().await?)
+    }
+
     async fn cached_title(&self, tvdb_id: TvdbId) -> Option<String> {
         let guard = self.cache.read().await;
         guard.get(&tvdb_id).cloned()
@@ -152,6 +192,76 @@ impl SonarrClient {
         }
 
         Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SeriesEntry {
+    id: u32,
+    tvdb_id: TvdbId,
+    #[serde(default)]
+    use_scene_numbering: bool,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EpisodeEntry {
+    season_number: u32,
+    scene_season_number: Option<u32>,
+}
+
+/// The scene numbering of a series' episodes, empty if Sonarr doesn't use it.
+///
+/// Sonarr searches for scene seasons, and reads the season in a release title as a scene
+/// season if the series has it, or as a TVDB season if not.
+#[derive(Debug, Default)]
+pub struct SceneSeasons(Vec<EpisodeEntry>);
+
+impl SceneSeasons {
+    /// Builds the numbering from `(tvdb season, scene season)` pairs, one per episode.
+    #[cfg(test)]
+    pub fn new(episodes: &[(u32, Option<u32>)]) -> Self {
+        Self(
+            episodes
+                .iter()
+                .map(|&(season_number, scene_season_number)| EpisodeEntry {
+                    season_number,
+                    scene_season_number,
+                })
+                .collect(),
+        )
+    }
+
+    /// The TVDB seasons Sonarr takes `season` to mean. Returns `None` if they can't be
+    /// matched to releases because it only covers part of another season.
+    pub fn tvdb_seasons(&self, season: u32) -> Option<BTreeSet<u32>> {
+        let regular = || self.0.iter().filter(|episode| episode.season_number > 0);
+        let seasons: BTreeSet<u32> = regular()
+            .filter(|episode| episode.scene_season_number == Some(season))
+            .map(|episode| episode.season_number)
+            .collect();
+
+        if seasons.is_empty() || seasons == BTreeSet::from([season]) {
+            return Some(BTreeSet::from([season]));
+        }
+
+        let whole = regular()
+            .filter(|episode| seasons.contains(&episode.season_number))
+            .all(|episode| {
+                episode
+                    .scene_season_number
+                    .is_none_or(|scene| scene == season)
+            });
+        whole.then_some(seasons)
+    }
+
+    /// The scene season that a TVDB season starts in.
+    pub fn scene_season(&self, season: u32) -> Option<u32> {
+        self.0
+            .iter()
+            .filter(|episode| episode.season_number == season)
+            .find_map(|episode| episode.scene_season_number)
     }
 }
 
@@ -277,6 +387,49 @@ mod tests {
             load_cache(&bad),
             Err(SonarrError::CacheParse { .. })
         ));
+    }
+
+    #[test]
+    fn converts_scene_seasons_to_tvdb() {
+        let seasons = |numbers: &[u32]| Some(numbers.iter().copied().collect::<BTreeSet<_>>());
+
+        assert_eq!(SceneSeasons::default().tvdb_seasons(2), seasons(&[2]));
+
+        // Fairy Tail: TVDB seasons 1-4, 5-7 and 8 are scene seasons 1, 2 and 3.
+        let fairy_tail = SceneSeasons::new(&[
+            (0, Some(2)),
+            (1, Some(1)),
+            (4, Some(1)),
+            (5, Some(2)),
+            (7, Some(2)),
+            (7, None),
+            (8, Some(3)),
+        ]);
+        assert_eq!(fairy_tail.tvdb_seasons(1), seasons(&[1, 4]));
+        assert_eq!(fairy_tail.tvdb_seasons(2), seasons(&[5, 7]));
+        assert_eq!(fairy_tail.tvdb_seasons(3), seasons(&[8]));
+        // Not a scene season, so it's a TVDB one.
+        assert_eq!(fairy_tail.tvdb_seasons(5), seasons(&[5]));
+        assert_eq!(fairy_tail.scene_season(5), Some(2));
+
+        // One TVDB season split into two scene seasons.
+        let split = SceneSeasons::new(&[(1, Some(1)), (1, Some(2))]);
+        assert_eq!(split.tvdb_seasons(1), seasons(&[1]));
+        assert_eq!(split.tvdb_seasons(2), None);
+    }
+
+    #[test]
+    fn parses_series_and_episodes() {
+        let series: Vec<SeriesEntry> =
+            serde_json::from_str(r#"[{"id":3,"tvdbId":114801,"useSceneNumbering":true}]"#).unwrap();
+        assert!(series[0].use_scene_numbering);
+
+        let episodes: Vec<EpisodeEntry> = serde_json::from_str(
+            r#"[{"seasonNumber":5,"sceneSeasonNumber":2},{"seasonNumber":9}]"#,
+        )
+        .unwrap();
+        assert_eq!(episodes[0].scene_season_number, Some(2));
+        assert_eq!(episodes[1].scene_season_number, None);
     }
 
     #[tokio::test]
