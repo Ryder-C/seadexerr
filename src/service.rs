@@ -45,6 +45,35 @@ fn format_release_title(feed_title: &str, record_id: &str) -> String {
     format!("{feed_title} Bluray 1080p remux ({record_id})")
 }
 
+/// Whether a release can be offered as a season of `tvdb_id`, given every mapping of its
+/// AniList entry.
+///
+/// When the entry spans several seasons there's no telling which one a release is for, so
+/// only batches with enough videos to be the whole series are offered (#69).
+fn can_offer_season(video_count: usize, mappings: &[TvdbMapping], tvdb_id: TvdbId) -> bool {
+    let seasons: Vec<&TvdbMapping> = mappings
+        .iter()
+        .filter(|mapping| mapping.tvdb_id == tvdb_id && mapping.season > 0)
+        .collect();
+    if seasons
+        .windows(2)
+        .all(|pair| pair[0].season == pair[1].season)
+    {
+        return true;
+    }
+
+    let mut episodes = HashSet::new();
+    for mapping in seasons {
+        // A series that is still airing has no full batch.
+        let Some(ranges) = &mapping.episodes else {
+            return false;
+        };
+        episodes.extend(ranges.iter().cloned().flatten());
+    }
+    // Batches often skip a few recaps, or have two episodes in one file.
+    !episodes.is_empty() && video_count * 10 >= episodes.len() * 9
+}
+
 /// Picks the earliest regular season. Specials (season 0) are skipped because
 /// they map to individual episodes, not a whole season pack.
 fn select_tvdb_and_season(mappings: &[TvdbMapping]) -> Option<(TvdbId, u32)> {
@@ -162,12 +191,27 @@ impl SearchService {
             return Ok((Vec::new(), 0));
         }
 
+        let mappings = self
+            .mappings
+            .resolve_tvdb_mappings(anilist_id)
+            .await
+            .map_err(ServiceError::Mapping)?;
+
         let torrents: Vec<Torrent> = collected
             .into_iter()
             .filter(|item| item.feature_count > 1)
             .filter(|item| self.is_allowed(item))
+            .filter(|item| can_offer_season(item.video_count, &mappings, tvdb_id))
             .collect();
         let total = torrents.len();
+
+        if torrents.is_empty() {
+            info!(
+                %tvdb_id,
+                season, %anilist_id, "no releases usable for this season; returning empty result set"
+            );
+            return Ok((Vec::new(), 0));
+        }
 
         let feed_title = match self.resolve_feed_title(tvdb_id, season).await {
             Ok(title) => title,
@@ -517,7 +561,9 @@ impl SearchService {
                 .resolve_tvdb_mappings(anilist_id)
                 .await
                 .map_err(ServiceError::Mapping)?;
-            if let Some((tvdb_id, season)) = select_tvdb_and_season(&mappings) {
+            if let Some((tvdb_id, season)) = select_tvdb_and_season(&mappings)
+                && can_offer_season(torrent.video_count, &mappings, tvdb_id)
+            {
                 keys.push(TitleKey::Tv { tvdb_id, season });
             }
         }
@@ -673,6 +719,7 @@ mod tests {
         let mapping = |tvdb_id, season| TvdbMapping {
             tvdb_id: TvdbId(tvdb_id),
             season,
+            episodes: None,
         };
 
         assert_eq!(
@@ -680,6 +727,33 @@ mod tests {
             Some((TvdbId(2), 2))
         );
         assert_eq!(select_tvdb_and_season(&[mapping(1, 0)]), None);
+    }
+
+    #[test]
+    fn multi_season_entries_only_offer_full_batches() {
+        let show = TvdbId(1);
+        let mapping = |season, episodes| TvdbMapping {
+            tvdb_id: show,
+            season,
+            episodes,
+        };
+        let mut mappings = vec![
+            mapping(0, None),
+            mapping(1, Some(vec![1..=8])),
+            mapping(2, Some(vec![9..=20])),
+        ];
+
+        assert!(can_offer_season(20, &mappings, show));
+        assert!(can_offer_season(18, &mappings, show));
+        assert!(!can_offer_season(17, &mappings, show));
+
+        // Still airing, so nothing can be the whole series.
+        mappings.push(mapping(3, None));
+        assert!(!can_offer_season(500, &mappings, show));
+
+        // Specials don't make an entry span several seasons.
+        let single = [mapping(0, None), mapping(2, None)];
+        assert!(can_offer_season(1, &single, show));
     }
 
     #[test]

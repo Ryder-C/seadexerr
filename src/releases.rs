@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
 use anyhow::Result;
 use reqwest::{Client, Url};
@@ -11,6 +12,8 @@ use crate::ids::AniListId;
 
 const RELEASES_BASE_URL: &str = "https://seadex.moe/api/";
 const PAGE_SIZE: usize = 100;
+
+const VIDEO_EXTENSIONS: [&str; 8] = ["mkv", "mp4", "avi", "m2ts", "ts", "m4v", "ogm", "webm"];
 
 #[derive(Debug, Clone)]
 pub struct ReleasesClient {
@@ -212,6 +215,8 @@ pub struct Torrent {
     /// Number of full-length files: one for a movie (plus any extras), several
     /// for a batch of episodes or movies.
     pub feature_count: usize,
+    /// Number of video files of any size.
+    pub video_count: usize,
     pub size_bytes: u64,
     pub is_best: bool,
     pub dual_audio: bool,
@@ -239,6 +244,7 @@ impl Torrent {
                 .and_then(parse_timestamp)
                 .or_else(|| record.created.as_deref().and_then(parse_timestamp)),
             feature_count: count_features(&record.files),
+            video_count: record.files.iter().filter(|file| file.is_video()).count(),
             size_bytes,
             is_best: record.is_best,
             dual_audio: record.dual_audio,
@@ -271,7 +277,22 @@ struct TorrentRecord {
 
 #[derive(Debug, Clone, Deserialize)]
 struct TorrentFile {
+    #[serde(default)]
+    name: String,
     length: u64,
+}
+
+impl TorrentFile {
+    fn is_video(&self) -> bool {
+        Path::new(&self.name)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                VIDEO_EXTENSIONS
+                    .iter()
+                    .any(|video| extension.eq_ignore_ascii_case(video))
+            })
+    }
 }
 
 /// Counts files at least half the size of the largest one, so extras like
@@ -406,7 +427,10 @@ mod tests {
     }
 
     fn make_file(length: u64) -> TorrentFile {
-        TorrentFile { length }
+        TorrentFile {
+            name: String::new(),
+            length,
+        }
     }
 
     fn make_entry(al_id: Option<AniListId>, trs: Vec<TorrentRecord>) -> EntryRecord {
@@ -496,6 +520,27 @@ mod tests {
         assert_eq!(count_features(&batch), 2);
 
         assert_eq!(count_features(&[]), 0);
+    }
+
+    #[test]
+    fn counts_video_files_by_extension() {
+        let files = [
+            "S01/Show - 01.mkv",
+            "Show - 02.MP4",
+            "Show - 01.ass",
+            "font",
+        ]
+        .map(|name| TorrentFile {
+            name: name.to_string(),
+            length: 1,
+        })
+        .to_vec();
+        let record = TorrentRecord {
+            files,
+            ..make_torrent_record("1")
+        };
+        let torrent = Torrent::from_record(record, None, Tracker::Nyaa, String::new());
+        assert_eq!(torrent.video_count, 2);
     }
 
     #[test]
