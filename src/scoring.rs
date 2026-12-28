@@ -74,16 +74,15 @@ impl ScoringConfig {
         }
     }
 
-    /// Whether a release should be removed from results, either because it has an
-    /// excluded label or because it is missing a required one.
-    pub fn is_excluded(&self, release: &Torrent) -> bool {
-        self.exclude_tags
+    /// Whether a release has every required label and none of the excluded ones.
+    pub fn is_allowed(&self, release: &Torrent) -> bool {
+        self.require_tags
             .iter()
-            .any(|label| has_label(release, label))
-            || !self
-                .require_tags
+            .all(|label| has_label(release, label))
+            && !self
+                .exclude_tags
                 .iter()
-                .all(|label| has_label(release, label))
+                .any(|label| has_label(release, label))
     }
 
     /// For each release, whether it is among the highest scorers in the set.
@@ -252,9 +251,9 @@ mod tests {
             exclude_tags: vec!["Deband Required".to_string()],
             ..Default::default()
         };
-        assert!(scoring.is_excluded(&tagged(&["Deband Required"])));
-        assert!(!scoring.is_excluded(&tagged(&["HDR"])));
-        assert!(!scoring.is_excluded(&tagged(&[])));
+        assert!(!scoring.is_allowed(&tagged(&["Deband Required"])));
+        assert!(scoring.is_allowed(&tagged(&["HDR"])));
+        assert!(scoring.is_allowed(&tagged(&[])));
     }
 
     #[test]
@@ -266,8 +265,8 @@ mod tests {
         let mut dual = tagged(&[]);
         dual.dual_audio = true;
 
-        assert!(scoring.is_excluded(&dual));
-        assert!(!scoring.is_excluded(&tagged(&[])));
+        assert!(!scoring.is_allowed(&dual));
+        assert!(scoring.is_allowed(&tagged(&[])));
     }
 
     #[test]
@@ -281,8 +280,8 @@ mod tests {
         let mut best = tagged(&[]);
         best.is_best = true;
 
-        assert!(!scoring.is_excluded(&dual));
-        assert!(scoring.is_excluded(&best));
+        assert!(scoring.is_allowed(&dual));
+        assert!(!scoring.is_allowed(&best));
     }
 
     #[test]
@@ -297,13 +296,13 @@ mod tests {
         };
         let mut release = tagged(&["HDR"]);
         release.dual_audio = true;
-        assert!(scoring.is_excluded(&release));
+        assert!(!scoring.is_allowed(&release));
 
         release.is_best = true;
-        assert!(!scoring.is_excluded(&release));
+        assert!(scoring.is_allowed(&release));
 
         release.tags.clear();
-        assert!(scoring.is_excluded(&release));
+        assert!(!scoring.is_allowed(&release));
     }
 
     #[test]
@@ -316,7 +315,7 @@ mod tests {
         let mut release = tagged(&["Broken"]);
         release.dual_audio = true;
 
-        assert!(scoring.is_excluded(&release));
+        assert!(!scoring.is_allowed(&release));
     }
 
     #[test]
