@@ -89,14 +89,6 @@ prefer. By default it favors the Best release. To change what wins, make a
 See [`example_scoring.toml`](example_scoring.toml) for a fully commented file.
 Every option has a default, so keep only what you care about.
 
-To only get dual audio releases, add this to `scoring.toml`:
-
-```toml
-require_tags = ["Dual Audio"]
-```
-
-Entries with no dual audio release on Seadex will then return no results.
-
 ## AnimeBytes Support
 
 Seadexerr can also serve AnimeBytes releases listed on Seadex. Set
