@@ -1,6 +1,6 @@
 # Seadexerr
 
-A Prowlarr indexer for [Seadex](https://releases.moe/) torrents. Always get the best Seadex release.
+A Prowlarr indexer for [Seadex](https://seadex.moe/) torrents. Always get the best Seadex release.
 
 > [!NOTE]
 > Seadexerr tags every release with the indexer flags `Freeleech25`, `DoubleUpload`,

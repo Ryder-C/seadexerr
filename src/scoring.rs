@@ -8,7 +8,7 @@ use crate::releases::Torrent;
 
 pub const SCORING_FILE: &str = "scoring.toml";
 
-/// Labels releases.moe stores as separate fields instead of tags. The tag filters
+/// Labels SeaDex stores as separate fields instead of tags. The tag filters
 /// accept them as if they were tags.
 const BEST_LABEL: &str = "Best";
 const DUAL_AUDIO_LABEL: &str = "Dual Audio";
@@ -38,24 +38,24 @@ fn default_best() -> i32 {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScoringConfig {
-    /// Weight for releases marked Best on releases.moe
+    /// Weight for releases marked Best on SeaDex
     #[serde(default = "default_best")]
     pub best: i32,
-    /// Weight for releases marked Dual Audio on releases.moe
+    /// Weight for releases marked Dual Audio on SeaDex
     #[serde(default)]
     pub dual_audio: i32,
     /// Applied to the size factor: `<0` favors smaller, `>0` larger, `0` ignores
     #[serde(default)]
     pub size_weight: i32,
-    /// Labels a release must all have to be returned (exact releases.moe label,
+    /// Labels a release must all have to be returned (exact SeaDex label,
     /// including `Best` and `Dual Audio`). Empty requires nothing.
     #[serde(default)]
     pub require_tags: Vec<String>,
-    /// Labels that remove a release from results entirely (exact releases.moe label,
+    /// Labels that remove a release from results entirely (exact SeaDex label,
     /// including `Best` and `Dual Audio`)
     #[serde(default)]
     pub exclude_tags: Vec<String>,
-    /// Per-tag weights, keyed by the exact releases.moe tag label
+    /// Per-tag weights, keyed by the exact SeaDex tag label
     #[serde(default)]
     pub tags: HashMap<String, i32>,
 }
@@ -108,7 +108,7 @@ impl ScoringConfig {
                 .all(|label| has_label(release, label))
     }
 
-    /// Labels in the tag filters that releases.moe isn't known to use.
+    /// Labels in the tag filters that SeaDex isn't known to use.
     fn unknown_filter_labels(&self) -> impl Iterator<Item = &str> {
         self.require_tags
             .iter()
@@ -160,7 +160,7 @@ impl ScoringConfig {
 }
 
 /// Whether a release carries `label`, either as a tag or as one of the labels
-/// releases.moe stores in its own field.
+/// SeaDex stores in its own field.
 fn has_label(release: &Torrent, label: &str) -> bool {
     match label {
         BEST_LABEL => release.is_best,

@@ -11,7 +11,7 @@ use serde::Deserialize;
 use crate::scoring::ScoringConfig;
 
 pub const APPLICATION_TITLE: &str = "Seadexerr";
-pub const APPLICATION_DESCRIPTION: &str = "Indexer bridge for releases.moe";
+pub const APPLICATION_DESCRIPTION: &str = "Indexer bridge for SeaDex";
 pub const DATA_PATH: &str = "data";
 
 #[derive(Deserialize)]
