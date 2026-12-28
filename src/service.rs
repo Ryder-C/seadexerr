@@ -819,8 +819,8 @@ mod tests {
         };
         let mut mappings = vec![
             mapping(0, None),
-            mapping(1, Some(vec![1..=8])),
-            mapping(2, Some(vec![9..=20])),
+            mapping(1, Some(vec![1..=4, 5..=8])),
+            mapping(2, Some(vec![9..=14, 15..=20])),
         ];
 
         assert!(can_offer_season(20, &mappings, show));

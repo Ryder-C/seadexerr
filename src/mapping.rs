@@ -670,7 +670,7 @@ mod tests {
         );
         assert_eq!(
             index.anilist_to_entries[&AniListId(290)][0].episodes,
-            Some(vec![1..=13])
+            parse_episode_range("1-13").map(|range| vec![range])
         );
 
         // tmdb_movie targets populate the movie maps both directions.
