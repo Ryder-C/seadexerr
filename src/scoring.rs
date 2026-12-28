@@ -2,7 +2,7 @@ use std::{collections::HashMap, path::Path};
 
 use anyhow::{Context, Result};
 use serde::Deserialize;
-use tracing::{info, warn};
+use tracing::info;
 
 use crate::releases::Torrent;
 
@@ -12,21 +12,6 @@ pub const SCORING_FILE: &str = "scoring.toml";
 /// accept them as if they were tags.
 const BEST_LABEL: &str = "Best";
 const DUAL_AUDIO_LABEL: &str = "Dual Audio";
-
-/// Every label the tag filters are known to match, used to warn about typos.
-const KNOWN_LABELS: &[&str] = &[
-    BEST_LABEL,
-    DUAL_AUDIO_LABEL,
-    "Broken",
-    "Deband Recommended",
-    "Deband Required",
-    "Dolby Vision",
-    "HDR",
-    "Incomplete",
-    "Misplaced Special",
-    "VFR",
-    "YUV444P",
-];
 
 /// Default weight for releases marked Best, applied when `best` is unset.
 /// Large enough to dominate, so an empty/absent table just prioritizes Best.
@@ -81,15 +66,8 @@ impl ScoringConfig {
         match std::fs::read_to_string(&path) {
             Ok(contents) => {
                 info!("loaded scoring config from {}", path.display());
-                let scoring: Self = toml::from_str(&contents)
-                    .with_context(|| format!("failed to parse {}", path.display()))?;
-                for label in scoring.unknown_filter_labels() {
-                    warn!(
-                        label,
-                        "unrecognized label in require_tags or exclude_tags; check its spelling and capitalization"
-                    );
-                }
-                Ok(scoring)
+                toml::from_str(&contents)
+                    .with_context(|| format!("failed to parse {}", path.display()))
             }
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(err) => Err(err).with_context(|| format!("failed to read {}", path.display())),
@@ -106,15 +84,6 @@ impl ScoringConfig {
                 .require_tags
                 .iter()
                 .all(|label| has_label(release, label))
-    }
-
-    /// Labels in the tag filters that SeaDex isn't known to use.
-    fn unknown_filter_labels(&self) -> impl Iterator<Item = &str> {
-        self.require_tags
-            .iter()
-            .chain(&self.exclude_tags)
-            .map(String::as_str)
-            .filter(|label| !KNOWN_LABELS.contains(label))
     }
 
     /// For each release, whether it is among the highest scorers in the set.
@@ -348,20 +317,6 @@ mod tests {
         release.dual_audio = true;
 
         assert!(scoring.is_excluded(&release));
-    }
-
-    #[test]
-    fn unknown_filter_labels_are_reported() {
-        let scoring = ScoringConfig {
-            require_tags: vec!["Dual Audio".to_string(), "dual-audio".to_string()],
-            exclude_tags: vec!["Broken".to_string(), "Brokn".to_string()],
-            ..Default::default()
-        };
-
-        assert_eq!(
-            scoring.unknown_filter_labels().collect::<Vec<_>>(),
-            vec!["dual-audio", "Brokn"]
-        );
     }
 
     #[test]
