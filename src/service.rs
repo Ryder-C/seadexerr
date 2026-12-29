@@ -629,6 +629,7 @@ impl SearchService {
             seeders,
             leechers: 0,
             categories,
+            is_best: torrent.is_best,
         }
     }
 
